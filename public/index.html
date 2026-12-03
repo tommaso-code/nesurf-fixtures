@@ -203,7 +203,7 @@
       <div class="time">${f.time||"TBD"}<small>${f.isHome?"HOME":"AWAY"}</small></div>
       <div class="teams">
         <div class="t1"><span class="badge ${f.league}">${esc(f.league==="ECNL"?"ECNL RL":f.league==="PRE"?"Pre-ECNL":f.league==="MLS"?"MLS NEXT":f.league==="CUP"?"Tournament":f.league)}</span>${esc(shortTeam(f.surfTeam))}</div>
-        <div class="t2">${vs}${f.league==="CUP"?` <span style="opacity:.8">· ${esc(f.event)}</span>`:""}${f.division?` <span style="opacity:.7">· ${esc(f.division)}</span>`:""}</div>
+        <div class="t2">${vs}${f.league==="CUP"||/\bFest\b/i.test(f.event)?` <span style="opacity:.8">· ${esc(f.event)}</span>`:""}${f.division?` <span style="opacity:.7">· ${esc(f.division)}</span>`:""}</div>
         <div class="t3">${f.coach?`<span>👤 <span class="coach">${esc(f.coach)}</span></span>`:`<span>👤 <em>coach not matched</em></span>`}${f.venue?`<span>📍 ${esc(f.venue)}</span>`:""}<span><a href="${esc(f.url)}" target="_blank" rel="noopener" style="color:var(--muted)">source ↗</a></span></div>
       </div>
       <div class="score">${score}</div>

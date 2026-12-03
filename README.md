@@ -7,7 +7,8 @@ One page with every club fixture, pulled hourly from:
 | GotSport | NAL (55967), NECSL Fall 2026 (55964), NEAL (56083), N1 (54245); tournaments as league `CUP`: NCFC Girls Junior Showcase (52029), IFA Pre-Thanksgiving (55446), NEFC Thanksgiving Showcase (57421) | club schedule page, club 7671 |
 | ECNL RL Girls Northeast 2026-27 (org 13, season 82, event 4310) | Teal division GU13–GU18/19 | TGS / AthleteOne schedule feed |
 | Pre-ECNL Girls Northeast 2026-27 (org 21, season 86, event 4379) | North flight GU11–GU12 | TGS / AthleteOne schedule feed |
-| MLS NEXT Academy | U13–U19 | mlsnexttracker.com team API |
+| MLS NEXT Academy | U13–U19 | mlsnexttracker.com team API (`/api/standings?team=…`) |
+| MLS NEXT Fest | U13–U19, shown under MLS with the Fest event name; times venue-local (MST) | mlsnexttracker.com Fest API (`/api/fest?age=…`, all brackets) |
 | 2026-27 Staff Directory | coach per team | snapshot in `src/coaches-data.ts` (optional live CSV) |
 
 ## How it works

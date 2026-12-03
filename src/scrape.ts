@@ -236,6 +236,43 @@ async function scrapeMls(slug: string, coachRows: any) {
   return out;
 }
 
+// ---------- MLS NEXT Fest (mlsnexttracker.com/fest) ----------
+// Separate feed from the league schedule: /api/fest?age=U15 returns every bracket for that age
+// (group-play brackets carry matches under groups[].matches, knockout brackets under matches).
+// Times are shown venue-local (Arizona, MST) with the zone named in the venue so nobody reads them as Eastern.
+const FEST_AGES = ["U13", "U14", "U15", "U16", "U17", "U19"];
+const FEST_TEAM_SLUG = "new-england-surf-sc";
+export function festToFixtures(j: any, age: string, coachRows: any): Fixture[] {
+  const tz = "America/Phoenix";
+  const title = j.event?.title || "MLS NEXT Fest";
+  const out: Fixture[] = [];
+  for (const b of j.brackets || []) {
+    const matches = [...(b.matches || []), ...((b.groups || []).flatMap((g: any) => g.matches || []))];
+    for (const m of matches) {
+      if (!CLUB_RE.test(`${m.home} ${m.away}`)) continue;
+      const d = new Date(m.startTime);
+      const dateStr = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+      const timeStr = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
+      const hs = m.homeScore ?? null, as = m.awayScore ?? null;
+      const stage = m.bracket || m.roundName || m.stage || b.name;
+      const f = finish({
+        id: `fest-${m.id}`, source: "mlsnext", league: "MLS", leagueLabel: title, event: title,
+        division: `${age} ${b.name} ${stage}`,
+        date: dateStr, time: timeStr, home: `${m.home} ${age}`, away: `${m.away} ${age}`, homeScore: hs, awayScore: as,
+        status: hs != null && as != null ? "Played" : "Scheduled", venue: m.field ? `${m.field} (${timeStr} MST)` : "",
+        url: `https://mlsnexttracker.com/fest/${age.toLowerCase()}/${b.nick}/${FEST_TEAM_SLUG}`,
+      }, coachRows);
+      if (f) { f.home = m.home; f.away = m.away; f.surfTeam = `New England Surf SC ${age} (MLS NEXT)`; f.opponent = f.isHome ? m.away : m.home; out.push(f); }
+    }
+  }
+  return out;
+}
+async function scrapeFest(age: string, coachRows: any) {
+  const url = `https://mlsnexttracker.com/api/fest?age=${age}`;
+  const j = JSON.parse(await get(url, { referer: "https://mlsnexttracker.com/fest" }));
+  return festToFixtures(j, age, coachRows);
+}
+
 // ---------- orchestrator ----------
 export async function buildSnapshot(previous?: Snapshot | null): Promise<Snapshot> {
   const coaches = await loadCoaches();
@@ -243,6 +280,7 @@ export async function buildSnapshot(previous?: Snapshot | null): Promise<Snapsho
     ...gotsportEvents().map(ev => ({ name: `GotSport ${ev.label}`, run: () => scrapeGotsport(ev, coaches.rows) })),
     ...TGS_FEEDS.map(feed => ({ name: feed.name, run: () => scrapeTgs(feed, coaches.rows) })),
     ...MLS_TEAMS.map(slug => ({ name: `MLS NEXT ${slug.split("-").pop()!.toUpperCase()}`, run: () => scrapeMls(slug, coaches.rows) })),
+    ...FEST_AGES.map(age => ({ name: `MLS NEXT Fest ${age}`, run: () => scrapeFest(age, coaches.rows) })),
   ];
   const results = await Promise.all(tasks.map(async t => {
     const t0 = Date.now();
