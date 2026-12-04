@@ -3,8 +3,8 @@ import { findCoach, loadCoaches, parseTeam } from "./coaches.ts";
 
 export type Fixture = {
   id: string;
-  source: "gotsport" | "ecnl" | "mlsnext";
-  league: "NAL" | "NECSL" | "NEAL" | "N1" | "ECNL" | "PRE" | "MLS" | "CUP";  // CUP = tournaments/showcases
+  source: "gotsport" | "ecnl" | "mlsnext" | "futsal";
+  league: "NAL" | "NECSL" | "NEAL" | "N1" | "ECNL" | "PRE" | "MLS" | "CUP" | "FUTSAL";  // CUP = tournaments/showcases
   leagueLabel: string;
   event: string;
   division: string;
@@ -35,6 +35,7 @@ export type Snapshot = {
   fixtures: Fixture[];
   sources: { name: string; ok: boolean; count: number; error?: string; note?: string; ms: number }[];
   gotsportCapturedAt?: string;
+  futsalCapturedAt?: string;
   coaches: { source: string; asOf: string; count: number };
 };
 
@@ -137,6 +138,11 @@ async function get(url: string, headers: Record<string, string> = {}) {
 // (shape: { fetchedAt, events: { [eventId]: string[][] } }, each row = the 7 schedule columns).
 import gotsportRaw from "../data/gotsport-raw.json" with { type: "json" };
 export const GOTSPORT_CAPTURED_AT: string = (gotsportRaw as any).fetchedAt || "";
+// Futsal (HTG Sports) is also browser-captured: data/futsal-raw.json
+// (shape: { fetchedAt, eventId, eventName, divisions: { [divisionId]: { name, head, rows: string[][] } } },
+// each row = Game # | Date | Time | Home Team | Visiting Team | Field, as rendered on events.htgsports.net).
+import futsalRaw from "../data/futsal-raw.json" with { type: "json" };
+export const FUTSAL_CAPTURED_AT: string = (futsalRaw as any).fetchedAt || "";
 
 function gotsportRowsToFixtures(ev: GsEvent, rows: string[][], coachRows: any, baseUrl: string): Fixture[] {
   const out: Fixture[] = [];
@@ -273,6 +279,66 @@ async function scrapeFest(age: string, coachRows: any) {
   return festToFixtures(j, age, coachRows);
 }
 
+// ---------- Futsal (HTG Sports, Massachusetts Youth Futsal) ----------
+// The schedule API behind events.htgsports.net needs the site's own frontend token, so instead the rendered
+// division tables are captured from a real browser (one table per division) and committed to data/futsal-raw.json.
+const FUTSAL_EVENT_ID = 14639;
+const FUTSAL_LABEL = "MA Youth Futsal 2026-27";
+function usDate(s: string): string {
+  const m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : "";
+}
+// "NE Surf GU14 Sky [Bradley]" -> coach surname "Bradley" (full name from the directory when unique). The bracketed
+// name stays in the team name because it is what tells the two "NE Surf GU13" squads apart.
+function splitFutsalTeam(name: string, coachRows: any[]): { team: string; coach: string } {
+  const m = name.match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
+  if (!m) return { team: clean(name), coach: "" };
+  const last = m[2].trim().toLowerCase();
+  const full = [...new Set(coachRows.map((r: any) => String(r.coach || "")).filter(c => c.trim().split(/\s+/).pop()!.toLowerCase() === last))];
+  return { team: clean(m[1]), coach: full.length === 1 ? full[0] : m[2].trim() };
+}
+export function futsalRowsToFixtures(raw: any, coachRows: any): Fixture[] {
+  const out: Fixture[] = [];
+  const divisions: Record<string, { name: string; head?: string[]; rows: string[][] }> = raw?.divisions || {};
+  const label = raw?.eventName || FUTSAL_LABEL;
+  for (const [divId, div] of Object.entries(divisions)) {
+    const head = (div.head || []).map(h => h.toLowerCase());
+    const scoreCol = head.findIndex(h => /score|result/.test(h));
+    const url = `https://events.htgsports.net/?eventid=${raw?.eventId || FUTSAL_EVENT_ID}#/scheduleleague/${divId}`;
+    for (const r of div.rows || []) {
+      if (r.length < 6) continue;
+      const [gameNo, dateCell, timeCell, homeCell, awayCell, field] = r;
+      if (!CLUB_RE.test(`${homeCell} ${awayCell}`)) continue;
+      const home = splitFutsalTeam(homeCell, coachRows), away = splitFutsalTeam(awayCell, coachRows);
+      // Scores: a dedicated column when the site adds one, otherwise any trailing cell shaped like "3 - 1"
+      let hs: number | null = null, as: number | null = null;
+      const scoreText = scoreCol >= 0 ? r[scoreCol] : r.slice(6).find(c => /^\d+\s*-\s*\d+$/.test(c)) || "";
+      const sm = scoreText.match(/(\d+)\s*-\s*(\d+)/);
+      if (sm) { hs = +sm[1]; as = +sm[2]; }
+      const date = usDate(dateCell), time = normTime(timeCell);
+      let status = hs != null ? "Played" : time ? "Scheduled" : "TBD";
+      if (/postponed/i.test(timeCell + dateCell)) status = "Postponed";
+      else if (/cancel/i.test(timeCell + dateCell)) status = "Cancelled";
+      const f = finish({
+        id: `futsal-${gameNo}`, source: "futsal", league: "FUTSAL", leagueLabel: label, event: label, division: div.name,
+        date, time, home: clean(homeCell), away: clean(awayCell), homeScore: hs, awayScore: as, status, venue: field || "", url,
+      }, coachRows);
+      if (!f) continue;
+      const mine = f.isHome ? home : away;
+      if (mine.coach) f.coach = mine.coach;
+      f.region = ""; // futsal rosters are not organised by the outdoor State/Metro regions
+      out.push(f);
+    }
+  }
+  return out;
+}
+async function scrapeFutsal(coachRows: any) {
+  const fx = futsalRowsToFixtures(futsalRaw, coachRows);
+  if (!fx.length) throw new Error("no captured futsal rows");
+  (fx as any).__note = `captured ${FUTSAL_CAPTURED_AT.slice(0, 10)}`;
+  return fx;
+}
+
 // ---------- orchestrator ----------
 export async function buildSnapshot(previous?: Snapshot | null): Promise<Snapshot> {
   const coaches = await loadCoaches();
@@ -281,6 +347,7 @@ export async function buildSnapshot(previous?: Snapshot | null): Promise<Snapsho
     ...TGS_FEEDS.map(feed => ({ name: feed.name, run: () => scrapeTgs(feed, coaches.rows) })),
     ...MLS_TEAMS.map(slug => ({ name: `MLS NEXT ${slug.split("-").pop()!.toUpperCase()}`, run: () => scrapeMls(slug, coaches.rows) })),
     ...FEST_AGES.map(age => ({ name: `MLS NEXT Fest ${age}`, run: () => scrapeFest(age, coaches.rows) })),
+    { name: `Futsal ${FUTSAL_LABEL}`, run: () => scrapeFutsal(coaches.rows) },
   ];
   const results = await Promise.all(tasks.map(async t => {
     const t0 = Date.now();
@@ -299,6 +366,7 @@ export async function buildSnapshot(previous?: Snapshot | null): Promise<Snapsho
     fixtures,
     sources: results.map(({ fixtures: _f, ...r }) => r),
     gotsportCapturedAt: GOTSPORT_CAPTURED_AT,
+    futsalCapturedAt: FUTSAL_CAPTURED_AT,
     coaches: { source: coaches.source, asOf: coaches.asOf, count: coaches.rows.length },
   };
 }

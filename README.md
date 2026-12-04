@@ -9,6 +9,7 @@ One page with every club fixture, pulled hourly from:
 | Pre-ECNL Girls Northeast 2026-27 (org 21, season 86, event 4379) | North flight GU11–GU12 | TGS / AthleteOne schedule feed |
 | MLS NEXT Academy | U13–U19 | mlsnexttracker.com team API (`/api/standings?team=…`) |
 | MLS NEXT Fest | U13–U19, shown under MLS with the Fest event name; times venue-local (MST) | mlsnexttracker.com Fest API (`/api/fest?age=…`, all brackets) |
+| Futsal — Massachusetts Youth Futsal 2026-27 (HTG Sports event 14639) | every division; 18 NE Surf teams U8–U14, coach taken from the bracketed name | browser capture of the rendered division tables → `data/futsal-raw.json` (the site's API needs its frontend token, so no live fetch) |
 | 2026-27 Staff Directory | coach per team | snapshot in `src/coaches-data.ts` (optional live CSV) |
 
 ## How it works
